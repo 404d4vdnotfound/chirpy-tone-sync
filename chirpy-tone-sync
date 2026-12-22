@@ -156,7 +156,7 @@ def install():
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description='Sync contact ringtones and text alerts to Chirpy')
-    parser.add_argument('command',choices='audit init config pair preview verify refresh sync rollback install status start stop restart logs uninstall'.split())
+    parser.add_argument('command',choices='playback audit init config pair preview verify refresh sync rollback install status start stop restart logs uninstall'.split())
     parser.add_argument('--offline',action='store_true')
     parser.add_argument('--allow-removal',action='store_true')
     args=parser.parse_args()
@@ -176,6 +176,9 @@ def main():
         return
     if sys.platform!='darwin':
         parser.error('Live integration requires macOS')
+    if cmd=='playback':
+        import playback
+        return playback.main()
     if cmd=='status':
         print(status() or 'Not loaded')
         return

@@ -89,3 +89,11 @@ Run `python3 chirpy-tone-sync audit` after installation. It validates the signat
 4. If successful, confirm the regular job’s run count increases and its last exit code stays zero after a full interval. If unsuccessful, stop the job and use foreground sync, or restore the previously working setting only after reviewing its scope. No permission change is automatic.
 
 See [Apple’s access controls](https://support.apple.com/en-us/149699). CNContactStore authorization alone does not establish direct database access. Cached tone metadata does not contain current contact assignments. A cached snapshot of assignments would miss changes and could restore outdated rules, so no snapshot is used as a live Contacts substitute.
+
+## Playback evidence
+
+Run `python3 chirpy-tone-sync playback` before and after ordinary incoming calls and texts. This optional local command counts retained Phone and Messages events, error flags and explicit references to currently saved rule IDs. It prints no notification text. A missing ID field is inconclusive. Counts can roll over. A rule ID alone cannot prove the sound was audible, unique or stopped on answer. For the live acceptance procedure see [release notes](RELEASE.md).
+
+## License
+
+[MIT](LICENSE) covers this project's code and documentation. Supply your own licensed Chirpy installation and audio. Apple and Chirpy software, recordings, device catalogs and personal data are not included.
