@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Local command line and per-user launchd manager."""
+import argparse
+import os
+import plistlib
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import sync as engine
+
+HOME = Path.home()
+LABEL = 'local.chirpy-tone-sync'
+DOMAIN = f'gui/{os.getuid()}'
+AGENTS = HOME/'Library/LaunchAgents'
+JOB = AGENTS/(LABEL+'.plist')
+OLD = AGENTS/'local.chirpy-sync.plist'
+APP = HOME/'Applications/Chirpy Tone Sync.app'
+EXE = APP/'Contents/MacOS/ChirpyToneSync'
+LOG = HOME/'Library/Logs/ChirpyToneSync.log'
+CONFIG = engine.config_path
+
+def run(*cmd):
+    sp.run(cmd, check=True)
+
+def status(job=JOB):
+    return sp.run(['launchctl','print',DOMAIN+'/'+job.stem],
+                  text=True, capture_output=True).stdout
+
+def stop(job=JOB):
+    if status(job):
+        run('launchctl','bootout',DOMAIN+'/'+job.stem)
+        for _ in range(50):
+            if not status(job):
+                return
+            time.sleep(.2)
+        raise RuntimeError('Agent did not stop')
+
+def start():
+    if not status():
+        run('launchctl','bootstrap',DOMAIN,JOB)
+
+def wait_for_exit():
+    for _ in range(120):
+        time.sleep(1)
+        for line in status().splitlines():
+            if line.strip().startswith('last exit code ='):
+                code = line.split()[-1]
+                if code == '0':
+                    return
+                if code.isdigit():
+                    raise RuntimeError('Agent exit '+code)
+    raise RuntimeError('Agent timeout')
+
+def manifest(mode,log):
+    paths = ['/usr/bin','/bin','/usr/sbin','/sbin']
+    for tool in ('afcclient','idevice_id','ideviceinfo'):
+        binary = shutil.which(tool)
+        if binary and str(Path(binary).parent) not in paths:
+            paths.append(str(Path(binary).parent))
+    return dict(Label=LABEL,ProgramArguments=[str(EXE),mode],
+                RunAtLoad=mode=='verify' or engine.login,
+                StartInterval=engine.interval,EnvironmentVariables={'PATH':':'.join(paths)},
+                StandardOutPath=str(log),StandardErrorPath=str(log))
+
+def build():
+    APP.parent.mkdir(exist_ok=True)
+    if APP.exists():
+        run('codesign','--verify','--strict',APP)
+        if (APP/'Contents/Resources/sync.py').read_bytes() != (ROOT/'sync.py').read_bytes():
+            raise SystemExit('Existing helper differs. Stop and archive it before replacing.')
+        return
+    with tempfile.TemporaryDirectory(dir=APP.parent) as tmp:
+        staged = Path(tmp)/APP.name
+        contents = staged/'Contents'
+        (contents/'MacOS').mkdir(parents=True)
+        (contents/'Resources').mkdir()
+        shutil.copyfile(ROOT/'sync.py',contents/'Resources/sync.py')
+        info = dict(CFBundleExecutable=EXE.name,CFBundleIdentifier=LABEL,
+                    CFBundleDisplayName='Chirpy – iPhone Ringtone & Alert Sync',
+                    CFBundleName='Chirpy Tone Sync',CFBundlePackageType='APPL',
+                    CFBundleVersion='1',LSUIElement=True,
+                    NSContactsUsageDescription='Read contact assignments to match call and text tones locally.',
+                    NSAppleEventsUsageDescription='Restart Chirpy after rule changes.')
+        (contents/'Info.plist').write_bytes(plistlib.dumps(info))
+        import json
+        src = Path(tmp)/'Agent.m'
+        src.write_text((ROOT/'Agent.m').read_text().replace('"INTERPRETER"',json.dumps(sys.executable)))
+        run('xcrun','clang','-fobjc-arc','-fblocks','-framework','Foundation',
+            '-framework','Contacts',src,'-o',contents/'MacOS'/EXE.name)
+        run('codesign','--force','--sign','-',staged)
+        run('codesign','--verify','--strict',staged)
+        staged.rename(APP)
+
+def install():
+    AGENTS.mkdir(parents=True,exist_ok=True)
+    LOG.parent.mkdir(exist_ok=True)
+    if JOB.exists() and plistlib.loads(JOB.read_bytes()).get('ProgramArguments') != [str(EXE),'apply']:
+        raise SystemExit('Unexpected job at target path')
+    if OLD.exists():
+        old = plistlib.loads(OLD.read_bytes())
+        args = old.get('ProgramArguments',[])
+        if old.get('Label') != OLD.stem or not (len(args)==3 and args[1].endswith('/chirpy-sync/sync.py') and args[-1]=='--apply'):
+            raise SystemExit('Unrecognized legacy job. No migration attempted.')
+    run(sys.executable,'-I',ROOT/'sync.py','--offline','--verify')
+    build()
+    run('open','-W','-n',APP,'--args','consent')
+    backup = Path(tempfile.mkdtemp(prefix='migration-',dir=engine.state))
+    print('Backup',backup,flush=True)
+    engine.save(backup/'rules.json',engine.read())
+    loaded = []
+    for job in (JOB,OLD):
+        if job.exists():
+            shutil.copy2(job,backup/job.name)
+            if status(job):
+                loaded.append(job)
+        elif status(job):
+            raise SystemExit('Unexpected loaded agent')
+    log = backup/'check.log'
+    try:
+        for job in loaded:
+            stop(job)
+        engine.save(JOB,plistlib.dumps(manifest('verify',log)))
+        start()
+        wait_for_exit()
+        if 'REPEAT=PASS PREFERENCES=UNCHANGED' not in log.read_text():
+            raise RuntimeError('Agent verification missing')
+        stop()
+        engine.save(JOB,plistlib.dumps(manifest('apply',LOG)))
+        start()
+        if engine.login:
+            wait_for_exit()
+        if OLD.exists():
+            OLD.unlink()
+        print('Background verification passed. Interval',engine.interval)
+    except BaseException:
+        stop()
+        if (backup/JOB.name).exists():
+            shutil.copy2(backup/JOB.name,JOB)
+        else:
+            JOB.unlink(missing_ok=True)
+        if (backup/OLD.name).exists():
+            shutil.copy2(backup/OLD.name,OLD)
+        for job in loaded:
+            if not status(job):
+                run('launchctl','bootstrap',DOMAIN,job)
+        print('Restored job configuration. Check',log,'and',LOG)
+        raise
+
+def main():
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(description='Sync contact ringtones and text alerts to Chirpy')
+    parser.add_argument('command',choices='init config pair preview verify refresh sync rollback install status start stop restart logs uninstall'.split())
+    parser.add_argument('--offline',action='store_true')
+    parser.add_argument('--allow-removal',action='store_true')
+    args=parser.parse_args()
+    cmd=args.command
+    if args.allow_removal and cmd!='sync':
+        parser.error('Only sync accepts --allow-removal')
+    if args.offline and cmd not in ('preview','verify','sync'):
+        parser.error('Use --offline with preview, verify or sync')
+    if cmd=='init':
+        CONFIG.parent.mkdir(parents=True,exist_ok=True)
+        if not CONFIG.exists():
+            shutil.copyfile(ROOT/'settings.ini',CONFIG)
+        print(CONFIG)
+        return
+    if cmd=='config':
+        print(CONFIG,CONFIG.read_text(),sep='\n')
+        return
+    if sys.platform!='darwin':
+        parser.error('Live integration requires macOS')
+    if cmd=='status':
+        print(status() or 'Not loaded')
+        return
+    if cmd=='logs':
+        return run('tail','-60',LOG)
+    if cmd in ('stop','uninstall','restart'):
+        stop()
+        if cmd=='uninstall':
+            JOB.unlink(missing_ok=True)
+        if cmd!='restart':
+            return
+    if cmd in ('start','restart'):
+        return start()
+    engine.state.mkdir(parents=True,exist_ok=True)
+    if cmd=='rollback':
+        stop()
+        sys.argv=['sync','--rollback']
+        return engine.main()
+    engine.configure(CONFIG)
+    if cmd=='install':
+        return install()
+    if cmd=='pair':
+        if not engine.wireless:
+            parser.error('Wireless is disabled')
+        engine.bind()
+        cmd='refresh'
+    sys.argv=['sync']+{'preview':[],'verify':['--verify'],'sync':['--apply'],
+                       'refresh':['--refresh']}[cmd]
+    if args.offline:
+        sys.argv.append('--offline')
+    if args.allow_removal:
+        sys.argv.append('--allow-removal')
+    engine.main()
+
+if __name__=='__main__':
+    main()

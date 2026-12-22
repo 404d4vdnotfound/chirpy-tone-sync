@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+*.plist
+*.m4r
+*.wav
+*.caf
+*.sqlite*
+*.abcddb*
+*.log
+*.json
+*.app/
+.env*
