@@ -12,3 +12,7 @@ The CLI reports aggregate counts. Errors, paths and OS diagnostics can identify 
 The app is built locally. Review the source before installing. No telemetry or hosted service is required. A linked device must already be trusted. The helper requests Contacts access, which may be insufficient for private databases. No privacy settings are changed programmatically.
 
 Send security reports privately to the repository owner using a private advisory if enabled. Use synthetic reproduction steps only. For unintended rule changes, stop the job and preserve a private snapshot before rollback.
+
+## Permissions audit
+
+Full Disk Access is broad and is not requested by the installer. An administrator can inspect or revoke it separately. The helper needs current tone assignments, and currently reads private SQLite stores. Prefer a passing restricted configuration. Avoid authorizing a general-purpose shell or Python interpreter. Never attach raw database files or full preference exports to reports. The audit validates observable access, not macOS privacy policy state.

@@ -47,7 +47,7 @@ To apply once, use `python3 chirpy-tone-sync sync --offline`. This may quit and 
 
 Use a fresh checkout alongside the old project. Keep the old folder until migration succeeds. Run init, verify --offline and install. Skip pair if already pinned. The shared private cache, device pin, generated IDs and existing WAV paths remain under ~/Library/Application Support/ChirpySync. The new installer recognizes the original local.chirpy-sync job pointing at chirpy-sync/sync.py. It snapshots existing job plists and rules, stops the old job, verifies the new helper under launchd, then retires the old plist after a successful switch. On a failed trial it attempts to restore previously loaded jobs. Review the backup path printed during install. A restored job may still have its original permissions issue.
 
-The new process is ChirpyToneSync, the app is ~/Applications/Chirpy Tone Sync.app and the label is local.chirpy-tone-sync. The helper uses an ad hoc signature and runs a bundled copy of sync.py with the installing interpreter in isolated mode. If you upgrade the engine, uninstall the job and archive the old app outside ~/Applications before reinstalling. A new signature may require new consent.
+The new process is ChirpyToneSync, the app is Chirpy Tone Sync.app in /Applications or ~/Applications and the label is local.chirpy-tone-sync. The helper uses an ad hoc signature and runs a bundled copy of sync.py with the installing interpreter in isolated mode. If you upgrade the engine, uninstall the job and archive the old app outside both Applications folders before reinstalling. A new signature may require new consent.
 
 ## Controls and recovery
 
@@ -76,3 +76,16 @@ Before rollback, preserve manual changes you made after the snapshot. Rollback r
 If verify works in Terminal but the agent fails, check the migration log, Contacts consent, and the background job's exit code. Contacts authorization may not allow direct reads of the database. Do not grant a general-purpose interpreter unrestricted disk access to work around this. Use the foreground command if the helper cannot read Contacts. A failed catalog download leaves valid cached metadata in place. If resolution fails, check original file names, ambiguous titles and system sound availability. An empty or unsupported Contacts source cannot safely establish deletion.
 
 See [security notes](SECURITY.md) and [testing and contributions](CONTRIBUTING.md).
+
+## Verify background access with minimal permissions
+
+An existing /Applications/Chirpy Tone Sync.app is recognized. Fresh builds default to the current user’s Applications folder. Duplicate copies cause an explicit stop. Changing the CLI does not require re-signing an unchanged helper.
+
+Run `python3 chirpy-tone-sync audit` after installation. It validates the signature, engine, job path, timer, legacy job removal, unique IDs and every local audio reference, including manual rules. It compares foreground and one-shot background verification counts and checks preferences for changes. The probe uses a temporary launchd label and the installed helper in offline verify mode. It can populate missing WAVs. It does not stop or alter your scheduled job. A simultaneous sync can hold the lock. Retry once after it finishes. Inspect the printed production exit code separately. Passing the probe does not prove playback or show which permissions were granted.
+
+1. Establish a passing baseline. Leave the app at the same path. Keep Contacts authorization enabled.
+2. In System Settings > Privacy & Security, inspect the helper’s Full Disk Access setting. If enabled, turn it off for this helper alone. Do not change Terminal or Python permissions. Rerun audit.
+3. If database access fails, check Files & Folders for a folder-specific choice. Where macOS offers it, allow only ~/Library/Application Support/AddressBook and repeat the test. Apple may not offer that location or access mode. The database can include the full address book.
+4. If successful, confirm the regular job’s run count increases and its last exit code stays zero after a full interval. If unsuccessful, stop the job and use foreground sync, or restore the previously working setting only after reviewing its scope. No permission change is automatic.
+
+See [Apple’s access controls](https://support.apple.com/en-us/149699). CNContactStore authorization alone does not establish direct database access. Cached tone metadata does not contain current contact assignments. A cached snapshot of assignments would miss changes and could restore outdated rules, so no snapshot is used as a live Contacts substitute.

@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import sync as engine
+import diagnostics
 
 HOME = Path.home()
 LABEL = 'local.chirpy-tone-sync'
@@ -20,7 +21,7 @@ DOMAIN = f'gui/{os.getuid()}'
 AGENTS = HOME/'Library/LaunchAgents'
 JOB = AGENTS/(LABEL+'.plist')
 OLD = AGENTS/'local.chirpy-sync.plist'
-APP = HOME/'Applications/Chirpy Tone Sync.app'
+APP = diagnostics.application(HOME)
 EXE = APP/'Contents/MacOS/ChirpyToneSync'
 LOG = HOME/'Library/Logs/ChirpyToneSync.log'
 CONFIG = engine.config_path
@@ -155,7 +156,7 @@ def install():
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description='Sync contact ringtones and text alerts to Chirpy')
-    parser.add_argument('command',choices='init config pair preview verify refresh sync rollback install status start stop restart logs uninstall'.split())
+    parser.add_argument('command',choices='audit init config pair preview verify refresh sync rollback install status start stop restart logs uninstall'.split())
     parser.add_argument('--offline',action='store_true')
     parser.add_argument('--allow-removal',action='store_true')
     args=parser.parse_args()
@@ -194,6 +195,8 @@ def main():
         sys.argv=['sync','--rollback']
         return engine.main()
     engine.configure(CONFIG)
+    if cmd=='audit':
+        return diagnostics.audit(engine,APP,JOB,LABEL,DOMAIN,manifest,status,ROOT,OLD)
     if cmd=='install':
         return install()
     if cmd=='pair':

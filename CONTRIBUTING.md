@@ -17,3 +17,5 @@ Run `python3 -m unittest -v` and `git diff --check` from the checkout. Use tempo
 4. Install with consent denied, then with consent granted. Check failed migration restoration, first launch and the scheduled second run. A successful unit test does not verify macOS privacy permissions.
 5. Test real incoming calls and messages, dismissal, defaults and overlapping triggers. Document any double playback. Test rollback and uninstall.
 6. Review the complete tracked file list and history before publishing. Choose a license and confirm rights before distributing third-party material.
+
+For permission regressions record the same app path, signature and version throughout the test. Run audit with the baseline, Contacts alone and scoped folder access if available. Record the one-shot check and the regular timer result separately. Never commit logs. A local CLI update must preserve the installed app identity and existing settings.
