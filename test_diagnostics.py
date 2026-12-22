@@ -47,10 +47,43 @@ class Checks(unittest.TestCase):
             self.assertEqual(d.probe(dict(Label='test',ProgramArguments=['helper','verify'],StartInterval=300),'gui/1'),d.summary(LOG))
             self.assertEqual(run.call_args.args[0][1],'bootout')
 
-    def test_denial_cleanup(self):
+    @patch.object(d,"record_failure")
+    def test_denial_cleanup(self,record):
         with patch.object(d.sp,'run') as run,patch.object(d.time,'sleep'),patch.object(d.sp,'check_output',return_value='last exit code = 1'):
             with self.assertRaises(SystemExit): d.probe(dict(Label='test',ProgramArguments=['helper','verify']),'gui/1')
             self.assertEqual(run.call_args.args[0][1],'bootout')
 
     def test_reject_apply(self):
         with self.assertRaises(ValueError): d.probe(dict(Label='test',ProgramArguments=['helper','apply']),'gui/1')
+
+    def test_lock_retry(self):
+        with patch.object(d,'record_failure'), patch.object(d.time,'sleep') as sleep:
+            attempts=iter([False,True])
+            def check():
+                if next(attempts): return 42
+                d.failure('fcntl.flock(lock, mode)\nBlockingIOError: [Errno 35]', 'Background',1)
+            self.assertEqual(d.retry(check),42)
+            sleep.assert_called_once_with(1)
+
+    def test_bounded(self):
+        with patch.object(d.time,'sleep') as sleep, self.assertRaises(SystemExit):
+            d.retry(always_busy)
+        self.assertEqual(sleep.call_count,2)
+
+    def test_nonlock_failure(self):
+        with patch.object(d,'record_failure'),patch.object(d.time,'sleep') as sleep:
+            with self.assertRaisesRegex(SystemExit,'PermissionError'):
+                d.retry(lambda:d.failure('PermissionError: synthetic','Background',1))
+            sleep.assert_not_called()
+
+    def test_failure_log(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path,'home',return_value=Path(tmp)):
+            d.record_failure('test','test')
+            d.record_failure('updated','test')
+            logs=list(Path(tmp).rglob('*.log'))
+            self.assertEqual(len(logs),1)
+            self.assertEqual(logs[0].stat().st_mode & 0o777,0o600)
+            self.assertEqual(logs[0].read_text(),'test\nupdated')
+
+def always_busy():
+    raise d.Busy()
