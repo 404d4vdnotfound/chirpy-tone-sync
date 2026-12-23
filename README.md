@@ -97,3 +97,13 @@ Run `python3 chirpy-tone-sync playback` before and after ordinary incoming calls
 ## License
 
 [MIT](LICENSE) covers this project's code and documentation. Supply your own licensed Chirpy installation and audio. Apple and Chirpy software, recordings, device catalogs and personal data are not included.
+
+## Compare saved rules and observe notifications
+
+From an installed checkout run `python3 reconcile.py` for an offline audit. Add `--watch 300` to observe new Phone and Messages event IDs for five minutes. This command does not call or message anyone, play audio, change permissions, or apply a plan. It uses the existing audit, which can populate cached WAVs and save private diagnostic errors. The scheduled service continues independently.
+
+- A matching plan checks rule IDs, complete rule dictionaries and list order. Manual overrides preserved by policy can still differ from the phone.
+- The overlap report counts wildcard triggers, literal triggers and wildcard exclusions. It cannot infer Chirpy's precedence or exclusion behavior.
+- The duration report measures source file length. A long ringtone can continue after an answer if the player does not stop it. This companion has no supported call-state or playback-stop integration.
+- Event references are an aggregate heuristic for enabled, app-specific rules. The observer compares new IDs with the rules at the start. It ignores new records without an event ID and does not save event contents. A missing reference is inconclusive. Only listening can confirm which sound played and when it stopped.
+- A successful background probe demonstrates effective read access for that run. It cannot determine which permission granted that access. Check the production exit code separately.
